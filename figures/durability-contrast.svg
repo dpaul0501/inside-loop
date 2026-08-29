@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 320" xmlns="http://www.w3.org/2000/svg" font-family="ui-sans-serif,system-ui,sans-serif">
+  <rect x="0" y="0" width="960" height="320" fill="#fafafa" stroke="#d0d0d0"/>
+
+  <text x="240" y="28" text-anchor="middle" font-size="14" font-weight="600" fill="#1a1a1a">Snapshot checkpoint — LangGraph / CrewAI Flow</text>
+  <text x="720" y="28" text-anchor="middle" font-size="14" font-weight="600" fill="#1a1a1a">Event-log replay — Temporal</text>
+  <line x1="480" y1="10" x2="480" y2="310" stroke="#cccccc"/>
+
+  <!-- left: snapshot model -->
+  <g font-size="11" fill="#1a1a1a">
+    <rect x="40" y="55" width="110" height="40" rx="5" fill="#eef3ff" stroke="#2b4d9e"/>
+    <text x="95" y="79" text-anchor="middle">search_flights</text>
+    <rect x="40" y="150" width="110" height="40" rx="5" fill="#eef3ff" stroke="#2b4d9e"/>
+    <text x="95" y="174" text-anchor="middle">book_flight ✓</text>
+    <rect x="40" y="245" width="110" height="40" rx="5" fill="#eeeeee" stroke="#999999" stroke-dasharray="3,3"/>
+    <text x="95" y="269" text-anchor="middle" fill="#777">notify_user</text>
+
+    <ellipse cx="230" cy="75" rx="34" ry="14" fill="#fff7e6" stroke="#a67c00"/>
+    <text x="230" y="79" text-anchor="middle" font-size="10">state DB</text>
+    <ellipse cx="230" cy="170" rx="34" ry="14" fill="#fff7e6" stroke="#a67c00"/>
+    <text x="230" y="174" text-anchor="middle" font-size="10">state DB</text>
+
+    <line x1="150" y1="75" x2="196" y2="75" stroke="#888" marker-end="url(#arrow2)"/>
+    <line x1="150" y1="170" x2="196" y2="170" stroke="#888" marker-end="url(#arrow2)"/>
+    <line x1="95" y1="95" x2="95" y2="150" stroke="#888" marker-end="url(#arrow2)"/>
+
+    <text x="330" y="130" font-size="20" fill="#c62828">⚡</text>
+    <text x="345" y="128" font-size="10" fill="#c62828">crash here</text>
+
+    <text x="230" y="230" text-anchor="middle" font-size="10" fill="#333">resume →</text>
+    <text x="230" y="245" text-anchor="middle" font-size="10" fill="#333">reload last</text>
+    <text x="230" y="258" text-anchor="middle" font-size="10" fill="#333">snapshot,</text>
+    <text x="230" y="271" text-anchor="middle" font-size="10" fill="#333">continue</text>
+  </g>
+
+  <!-- right: replay model -->
+  <g font-size="11" fill="#1a1a1a">
+    <rect x="520" y="55" width="110" height="40" rx="5" fill="#eaf7ea" stroke="#2e7d32"/>
+    <text x="575" y="79" text-anchor="middle">search_flights</text>
+    <rect x="520" y="150" width="110" height="40" rx="5" fill="#eaf7ea" stroke="#2e7d32"/>
+    <text x="575" y="174" text-anchor="middle">book_flight ✓</text>
+    <rect x="520" y="245" width="110" height="40" rx="5" fill="#eeeeee" stroke="#999999" stroke-dasharray="3,3"/>
+    <text x="575" y="269" text-anchor="middle" fill="#777">notify_user</text>
+
+    <rect x="700" y="55" width="150" height="230" rx="4" fill="#ffffff" stroke="#2e7d32" stroke-dasharray="2,2"/>
+    <text x="775" y="70" text-anchor="middle" font-size="10" font-weight="600">event history (log)</text>
+    <text x="775" y="90" text-anchor="middle" font-size="9">1: search_flights → [...]</text>
+    <text x="775" y="105" text-anchor="middle" font-size="9">2: book_flight → confirmed</text>
+    <text x="775" y="125" text-anchor="middle" font-size="9" fill="#c62828">↑ replay stops reading</text>
+    <text x="775" y="138" text-anchor="middle" font-size="9" fill="#c62828">log here, executes for</text>
+    <text x="775" y="151" text-anchor="middle" font-size="9" fill="#c62828">real from step 3 on</text>
+
+    <text x="640" y="130" font-size="20" fill="#c62828">⚡</text>
+    <text x="655" y="128" font-size="10" fill="#c62828">crash here</text>
+
+    <text x="775" y="230" text-anchor="middle" font-size="10" fill="#333">resume →</text>
+    <text x="775" y="245" text-anchor="middle" font-size="10" fill="#333">re-run code from top,</text>
+    <text x="775" y="258" text-anchor="middle" font-size="10" fill="#333">steps 1–2 replay instantly</text>
+    <text x="775" y="271" text-anchor="middle" font-size="10" fill="#333">from the log, no re-call</text>
+  </g>
+
+  <defs>
+    <marker id="arrow2" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 z" fill="#888888"/>
+    </marker>
+  </defs>
+</svg>

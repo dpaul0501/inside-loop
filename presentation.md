@@ -6,7 +6,7 @@
 
 ---
 
-## Agenda (39 min core + buffer — trim Section 6.3 first if running long)
+## Agenda (54 min core + buffer — trim order if running long: Section 6.3, then 5.4–5.5 (historical/comparative asides), then 5.3 (the engineering deep-dive, treat as appendix reading) if still targeting the original 30–40 min slot)
 
 | Time | Segment |
 |---|---|
@@ -16,9 +16,13 @@
 | 0:17 – 0:22 | Step-by-step: one full agent turn, traced end to end |
 | 0:22 – 0:27 | Layer 1 — LangChain: the `Runnable` — and where it breaks |
 | 0:27 – 0:32 | Layer 2 — LangGraph: `StateGraph` → `Pregel`, the loop formalized |
-| 0:32 – 0:36 | Layer 3 — OpenClaw: the agent harness, the loop made long-running |
-| 0:36 – 0:39 | Layer 3b — connectors, skills, steering (the plugin surface) |
-| 0:39 – ~0:44 | Live examples with your own API key + Q&A |
+| 0:32 – 0:38 | Engineering the graph: state schema, reducers, retries, node granularity, testing, checkpointer backends |
+| 0:38 – 0:42 | The lineage: PRAM → BSP → MapReduce → Pregel, one PageRank example throughout *(cut first if short on time)* |
+| 0:42 – 0:44 | Why Pregel instead of a DAG engine or Temporal *(cut second)* |
+| 0:44 – 0:48 | Layer 3 — OpenClaw: the agent harness, the loop made long-running |
+| 0:48 – 0:51 | Layer 3b — connectors, skills, steering (the plugin surface) |
+| 0:51 – 0:54 | Naming the whole stack: Model → Harness → Loop → Graph |
+| 0:54 – ~0:59 | Live examples with your own API key + Q&A |
 
 ---
 
@@ -275,6 +279,50 @@ flowchart LR
 
 **Try it:** `02_langgraph_stategraph.py` (offline) and `examples/02_langgraph_agent_live.py` (your key — prints the actual node/edge graph `create_agent` builds and runs the London-weather example from Section 3 live: `__start__ → model → tools → model → ... → __end__`).
 
+### 5.3 Engineering the graph: what changes once you actually build one
+
+Everything so far explains why the loop is shaped like a graph. None of it yet explains what it's actually like to build and run one — and that's where most of the real decisions live. Push the London-weather example one notch further: the agent now also has a `get_traffic` tool, and a user asks "should I leave for the airport now — check both weather and traffic." Both tools become ready in the same super-step and fire in parallel. That one change is enough to surface every engineering decision graph-building actually involves.
+
+First casualty: what is `state`, concretely? It's tempting to just widen the `TypedDict` every time something new needs to flow through — full message history, every tool's raw JSON, running totals, the user's whole profile — because it's *convenient* for any node to reach in and grab whatever it wants. The cost shows up quietly: every checkpoint now serializes the entire object, every node re-reads fields it never touches, and nothing in the code says which node is actually supposed to own which piece of data. The fix isn't a framework feature, it's a habit — keep the schema to a handful of narrow, purpose-scoped fields, each with one clear owner, the same way you'd design any shared data structure that many callers touch concurrently.
+
+Second casualty, and the one that actually loses data silently: `get_weather` and `get_traffic` both finish in the same super-step and both want to append their result to `messages`. A channel with no declared merge behavior defaults to last-write-wins — whichever node's write lands second simply overwrites the first, and the weather result vanishes with no error, no exception, nothing in the logs. This is exactly what a **reducer** is for: `messages: Annotated[list[AnyMessage], add_messages]` tells the channel *how* to combine two simultaneous writes instead of picking one. `add_messages` specifically isn't just "append" — it merges by message ID, so if the same tool call gets retried (next paragraph) and produces a message with an ID that's already in the list, it updates that entry in place instead of duplicating it. The reducer is doing real work: turning "two things happened at once" into "here's the one correct combined state," which is precisely the fan-in problem from the superstep model, now showing up as a line of code instead of a diagram.
+
+Third: the traffic API times out. Without a retry policy, the node throws, the whole run dies, and — worse on a hand-rolled `while` loop than here — you'd have already thrown away the weather result that *did* succeed, since nothing was checkpointed independently per branch. `add_node("traffic", traffic_node, retry_policy=RetryPolicy(max_attempts=3, initial_interval=0.5, backoff_factor=2.0, retry_on=(ConnectionError, TimeoutError)))` re-runs just that node, with backoff, up to three times. The detail worth knowing cold: `retry_on` defaults to a narrow, specific list — connection errors, 5xx responses — and deliberately does *not* include `ValueError` or `TypeError`. Those are almost always a real bug in your own code, not a transient failure, and retrying a bug three times with exponential backoff doesn't fix it — it just delays the failure by several seconds and burns an extra LLM call or two along the way.
+
+Fourth, a granularity judgment call rather than an API: as the graph grows past two tools into something like TripSage's five specialists, the natural mistake is one node per function call — dozens of tiny nodes, edges everywhere, a diagram nobody can read at a glance. The rule of thumb that actually holds up: a node is one coherent unit of reasoning-plus-action, not one function call. A specialist that itself loops over several tools belongs in a *single* node whose body is a compiled subgraph — nested, not flattened into the parent's own node list. Section 5.1's "cycles as edges" property applies recursively here: a subgraph is just a smaller version of the same machine, which is also why its checkpoints get their own namespace nested under the parent's rather than needing a separate bookkeeping system.
+
+Fifth, and the payoff for having declared any of this as structure instead of leaving it inside a model's free-form decision: the routing function — "does the last message have a pending tool call, or not" — is a plain Python function you can call directly, with a fabricated `state` dict, no LLM involved. Feed it a state where `messages[-1].tool_calls` is set, assert it returns `"tools"`; feed it one where it isn't, assert it returns `END`. That's a deterministic, sub-millisecond unit test in CI. The equivalent test against a bare `while` loop means either mocking deep into the loop body or actually paying for a live model call just to confirm the branch logic still works — the same "control flow as data, not as an emergent property of a prompt" idea from much earlier, now paying rent in the test suite instead of in a diagram.
+
+Last, and easy to skip until it costs a production incident: which checkpointer backend, and what happens when the schema underneath it changes. `MemorySaver` for local dev (gone on restart), `SqliteSaver` for a single process, `PostgresSaver` once more than one instance needs to see the same threads — same interface, swap the constructor. The gotcha nobody reaches for until it bites: checkpoints are serialized against *today's* state schema, and old checkpoints already sitting in that database were serialized against whatever schema existed when they were written. Add a required field, rename one, change a type — and a checkpoint from last week can fail to deserialize, or silently come back missing the new field, on resume. It's a database migration problem wearing a different name, and it needs the same discipline: version the schema, or write a migration step, rather than treating the checkpoint store as a schema-free bucket that will always just work.
+
+### 5.4 The lineage: PRAM → BSP → MapReduce → Pregel
+
+Four systems, fifty years, one example threaded through all of them — computing **PageRank** — because each one exists as a direct reaction to a specific, nameable pain point in the one before it, not a fancier abstraction for its own sake.
+
+| System | Year | PageRank, concretely | The catch |
+|---|---|---|---|
+| **PRAM** (theory only) | 1978 | Unlimited processors share one giant memory; any processor reads/writes any page's rank instantly, for free, perfectly lock-stepped on every instruction | Purely imaginary — no real machine gives thousands of processors free, instant, perfectly-synced shared memory |
+| **Valiant's BSP** (theory → practice) | 1990 | Same idea, but processors only synchronize occasionally — a **superstep** — not on every instruction, and communication has a real, accounted-for cost | Fixes PRAM's unrealism; still just a model until Google needed to ship something |
+| **MapReduce** (Google, shipped) | 2004 | One iteration = one **Map** (each page emits its rank-contribution to every page it links to) + one **Reduce** (each page sums what it received) | **No memory between iterations.** PageRank needs 20+ rounds to converge, and MapReduce has no notion of "keep going" — each round is a brand-new job that reloads the *entire* graph from disk first. Real production PageRank: hundreds of chained jobs, hours to days, disk I/O costing 5–20x the actual computation. |
+| **Pregel** (Google, shipped) | 2010 | Same Map/Reduce-shaped math, but the whole graph stays resident in memory for the entire run; "next iteration" = next **superstep** — vertices message each other directly, no disk round-trip | Built specifically because Google's own engineers watched PageRank crawl on MapReduce — the fix was reaching back for Valiant's 20-year-old BSP model, not inventing a new one |
+| **LangGraph** | 2024 | Same superstep engine; the "vertex" is redefined from "a webpage computing its rank" to "call the model" / "run this tool," and "iteration" is one round of the ReAct loop | — |
+
+```mermaid
+flowchart LR
+    PRAM["PRAM · 1978\n(theory: free, instant,\nlock-step shared memory)"] --> BSP["Valiant's BSP · 1990\n(sync only at superstep\nboundaries, real comm cost)"]
+    BSP --> MR["MapReduce · 2004\n(shipped, but no memory\nbetween iterations)"]
+    MR -->|"PageRank was too slow —\nreach back for BSP"| Pregel["Pregel · 2010\n(graph stays in memory,\nBSP superstep loop)"]
+    Pregel -->|"same engine,\nvertex redefined"| LG["LangGraph · 2024\n(vertex = model call / tool call)"]
+```
+
+**The word "superstep" itself** is Valiant's, not Pregel's or LangGraph's — coined for that BSP round in 1990, decades before agents. "Super" is used the way it's used in "superset": a round that is a superset of many simultaneous per-vertex steps happening at once, not "an extra-good step." The **barrier** at the end of each round (nobody starts the next round until everyone's finished this one) is also exactly why it's a clean checkpoint boundary — it's the one moment nothing is mid-flight.
+
+**The one sentence that carries across all five:** every system in this chain exists because the previous one was either too unrealistic to build (PRAM) or too expensive to repeat (MapReduce) — Pregel's and LangGraph's whole reason for existing is *"keep state in memory, synchronize only at well-defined boundaries, and let the same running process loop as many times as needed."*
+
+### 5.5 Why Pregel instead of a DAG engine or Temporal
+
+In LangChain's own account of building LangGraph: they tried DAG-style engines (Airflow-shaped) first and hit the obvious wall — agent loops are cyclical, DAGs by definition forbid revisiting a node. They then looked at **Temporal**, a general-purpose durable-execution engine, and passed on it for a more specific reason: Temporal recovers by **replaying** your orchestration code from the top on every crash, treating each already-completed side effect (an "Activity") as a cached, instant lookup — cheap for recovery, but Activities are atomic ("done, here's the result"), which sits awkwardly against streaming an LLM's response token-by-token *while it's still generating*. Pregel's per-superstep snapshot avoids that: durability only kicks in at node boundaries, so nothing about it touches what happens *inside* a node's execution, streaming included. Different trade-offs, not one being objectively better — Temporal's replay-log model is more general and gives a full action-by-action audit trail; LangGraph's snapshot model is cheaper per step and streaming-friendly, at the cost of trusting the framework's snapshot to be complete rather than replayable from an event log.
+
 ---
 
 ## 6. Layer 3 — OpenClaw: the agent harness, made long-running (7 min)
@@ -367,7 +415,32 @@ export default definePluginEntry(async (api) => {
 
 ---
 
-## 7. Live examples with your own key (5 min + take-home)
+## 7. Naming the whole stack: Model → Harness → Loop → Graph (3 min)
+
+Everything above is one walk through four layers — worth naming explicitly as the closer, because it's the same four layers [aman.ai's "Loop and Graph Engineering" primer](https://aman.ai/primers/ai/loop-and-graph-engineering/) uses, independently, to describe this whole field:
+
+- **Model** — the atomic call. Section 4's `Runnable`: `prompt | llm | parser`, one input, one output, no state.
+- **Loop** — "one feedback-controlled unit." Section 2's ReAct cycle: Observe → Plan → Act → Verify → Update, repeated until a termination condition fires. A Loop is a Graph's degenerate case — one or two nodes, one cycle.
+- **Graph** — "multiple units connected by explicit dependencies." Section 5's LangGraph: many Loops (or plain functions, routers, barriers) wired together, only where a real dependency requires it.
+- **Harness** — "the operational environment surrounding a model invocation." Section 6's OpenClaw: decides *when* a Loop or Graph runs at all (a channel message, a scheduled trigger), persists memory *between* runs, delivers the result. It doesn't implement the Loop — `runAttempt()` is a black box that could contain any of the above.
+
+**Where the frameworks not covered as their own section sit on this same stack**, for context: Strands defaults to collapsing Plan/Act/Verify into a single trusted model call — it's the Loop layer with no separate evaluator unless you explicitly add one (its Graph/Swarm patterns are opt-in, not default). CrewAI's Crew is a looser, less-formalized version of the Loop layer (a role-playing agent team); its Flow is the Graph layer, added once teams needed deterministic, checkpointed structure around the Crew.
+
+**The practical payoff — a decision table for "which layer do I actually need," from the same primer:**
+
+| Reach for... | When... |
+|---|---|
+| A single model call | The task is narrow, low-risk, easily inspected, unlikely to benefit from iteration. |
+| An interactive agent | The work is exploratory, requirements are still emerging, frequent human judgment is needed. |
+| A Loop | The task admits repeated attempts, the environment gives useful feedback, and success can be verified. |
+| A Graph | There are independent branches, heterogeneous specialist roles, large evidence sets, or conditional routing. |
+| A human gate, regardless of the above | The objective is ambiguous, the consequences are hard to reverse, or evaluation needs organizational judgment. |
+
+That last row is worth landing the talk on: none of LangChain, LangGraph, Strands, CrewAI, or OpenClaw remove the need for a human gate — they only change how cheaply and legibly you can insert one.
+
+---
+
+## 8. Live examples with your own key (5 min + take-home)
 
 Folder: `examples/`
 
@@ -390,7 +463,7 @@ Both scripts were dry-run tested during prep: with a placeholder key they build 
 
 ---
 
-## 8. Wrap-up discussion prompts
+## 9. Wrap-up discussion prompts
 
 - Section 1 drew a hard line between "an agent" and "RAG." In practice most production RAG systems now have *some* loop (retry on empty results, query rewriting). At what point does a RAG pipeline become "an agent"?
 - If you were writing an OpenClaw harness that wraps a LangGraph agent, what would `runAttempt` need to translate between OpenClaw's `params` (tools, images, streaming callbacks) and the graph's `invoke()` input/config?
@@ -398,3 +471,4 @@ Both scripts were dry-run tested during prep: with a placeholder key they build 
 - Both `Runnable` and `AgentHarness` use "small required interface + optional capability mixins." What's the tradeoff versus one big required interface?
 - Skills are markdown instructions, not code — the model *reads* them rather than the harness *executing* them. What kinds of agent behavior belong in a skill vs. hardcoded into a tool's implementation?
 - MeshClaw puts the same agent loop behind a radio instead of the internet. What would break, or need to change, in Section 3's step-by-step turn (memory lookups, tool calls, streaming) if every round-trip is over a slow, lossy LoRa link instead of HTTP?
+- Section 7's decision table puts "keep a human gate" as a check that applies regardless of which layer you picked. Where in TripSage-style systems does that gate actually belong — inside the Graph (an `interrupt_before` node), inside the Harness (an OpenClaw approval flow), or outside both?
