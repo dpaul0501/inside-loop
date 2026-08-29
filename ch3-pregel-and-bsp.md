@@ -1,6 +1,8 @@
-# Pregel and BSP: One Idea, Four Reincarnations Across 35 Years
+**[◀ Index](README.md)** · **[◀ Chapter 2](ch2-multi-agent-architectures.md)** · **Chapter 3 of 4** · **[Chapter 4 — Graph Engineering ▶](ch4-graph-engineering.md)**
 
-**Standalone reference doc**, separate from `presentation.md` and `multi-agent-architectures.md`. Where those two use Pregel/BSP as a supporting fact ("this is why LangGraph can checkpoint cheaply"), this one goes the other direction — start at the actual 1990 problem, follow the idea through three completely unrelated fields over three and a half decades, and end at LangGraph as the *fourth*, not the first, reincarnation.
+# Chapter 3 · Pregel and BSP: One Idea, Four Reincarnations Across 35 Years
+
+**Standalone reference**, separate from [Chapter 1](ch1-anatomy-of-an-agent.md) and [Chapter 2](ch2-multi-agent-architectures.md). Where those two use Pregel/BSP as a supporting fact ("this is why LangGraph can checkpoint cheaply"), this one goes the other direction — start at the actual 1990 problem, follow the idea through three completely unrelated fields over three and a half decades, and end at LangGraph as the *fourth*, not the first, reincarnation.
 
 ---
 
@@ -133,7 +135,7 @@ flowchart LR
 
 ## 9. The third lineage, today: AI agent orchestration
 
-LangGraph (2024) rediscovers the same superstep shape a third time, for a third, again-unrelated reason. Recall from `presentation.md`: LangGraph's own team tried DAG-style engines first and hit the obvious wall (agent loops need to revisit a node, which a DAG forbids by definition), then evaluated Temporal and passed — Temporal's general replay-log durability model adds per-step recovery overhead and fights token-by-token streaming. Pregel/BSP won because the barrier gives **native cycles** (unlike a DAG) and a **cheap, frequent, well-defined checkpoint boundary** (unlike Temporal's heavier replay mechanism) — a completely different justification from either Google's (fault-tolerant graph processing across thousands of machines) or the parameter server's (synchronizing gradients across a training cluster).
+LangGraph (2024) rediscovers the same superstep shape a third time, for a third, again-unrelated reason. Recall from [Chapter 1](ch1-anatomy-of-an-agent.md): LangGraph's own team tried DAG-style engines first and hit the obvious wall (agent loops need to revisit a node, which a DAG forbids by definition), then evaluated Temporal and passed — Temporal's general replay-log durability model adds per-step recovery overhead and fights token-by-token streaming. Pregel/BSP won because the barrier gives **native cycles** (unlike a DAG) and a **cheap, frequent, well-defined checkpoint boundary** (unlike Temporal's heavier replay mechanism) — a completely different justification from either Google's (fault-tolerant graph processing across thousands of machines) or the parameter server's (synchronizing gradients across a training cluster).
 
 What's genuinely different about this third reincarnation, worth stating plainly: **LangGraph runs at a scale where the straggler problem that drove both prior reinventions barely matters.** A superstep in LangGraph might contain two or three nodes (say, two subagents fanning out), not thousands of graph partitions or hundreds of training workers — waiting for the slowest of three parallel tool calls in one turn is a latency inconvenience, not the dominant cost of the whole system the way it was for Pregel's power-law stragglers or a parameter server's flaky worker. That's *why* LangGraph never needed an SSP-style staleness escape hatch, or a PowerGraph-style GAS rebalancing scheme: the same tradeoff that forced two prior reinventions of BSP to build workarounds simply doesn't bite hard enough at agent-orchestration scale to need one — yet. If someone eventually runs a LangGraph-shaped system with thousands of parallel subagent branches in a single superstep, expect this exact history to repeat a fourth time.
 
@@ -166,3 +168,7 @@ The idea underneath all four columns hasn't changed since 1990: **do local work,
 - Gunrock, MapGraph, CuSha, and Lux — GPU and multi-GPU graph processing (see [An analysis of the graph processing landscape](https://arxiv.org/pdf/1911.11624))
 - Cui et al., ["More Effective Distributed ML via a Stale Synchronous Parallel Parameter Server"](https://proceedings.neurips.cc/paper/2013/file/b7bb35b9c6ca2aee2df08cf09d7016c2-Paper.pdf), NeurIPS 2013
 - [Building LangGraph: Designing an Agent Runtime from first principles](https://www.langchain.com/blog/building-langgraph) — LangGraph's own stated reasoning for choosing Pregel/BSP
+
+---
+
+**[◀ Index](README.md)** · **[◀ Chapter 2](ch2-multi-agent-architectures.md)** · **Chapter 3 of 4** · **[Chapter 4 — Graph Engineering ▶](ch4-graph-engineering.md)**

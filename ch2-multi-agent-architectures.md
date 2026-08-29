@@ -1,6 +1,8 @@
-# One Agent, Five Architectures: Bare Python → LangChain → Strands → LangGraph → CrewAI
+**[◀ Index](README.md)** · **[◀ Chapter 1](ch1-anatomy-of-an-agent.md)** · **Chapter 2 of 4** · **[Chapter 3 — Pregel and BSP ▶](ch3-pregel-and-bsp.md)**
 
-**Companion doc, standalone from `presentation.md`.** Same running example — **TripSage**, a multi-agent travel-planning assistant — built five different ways, so the differences between frameworks show up as code and diagrams instead of adjectives.
+# Chapter 2 · One Agent, Five Architectures: Bare Python → LangChain → Strands → LangGraph → CrewAI
+
+**Continues from [Chapter 1](ch1-anatomy-of-an-agent.md), standalone-readable on its own.** Same running example — **TripSage**, a multi-agent travel-planning assistant — built five different ways, so the differences between frameworks show up as code and diagrams instead of adjectives.
 
 ---
 
@@ -286,3 +288,7 @@ flowchart TD
 - [CrewAI — Production architecture](https://docs.crewai.com/en/concepts/production-architecture) (Flows, `@persist`, `Process.hierarchical`)
 - [Temporal — Of course you can build dynamic AI agents with Temporal](https://temporal.io/blog/of-course-you-can-build-dynamic-ai-agents-with-temporal)
 - [Architectural Design Decisions in AI Agent Harnesses (arXiv 2604.18071)](https://arxiv.org/html/2604.18071)
+
+---
+
+**[◀ Index](README.md)** · **[◀ Chapter 1](ch1-anatomy-of-an-agent.md)** · **Chapter 2 of 4** · **[Chapter 3 — Pregel and BSP ▶](ch3-pregel-and-bsp.md)**

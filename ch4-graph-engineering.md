@@ -1,12 +1,14 @@
-# Graph Engineering: A Field Guide to Every Primitive
+**[◀ Index](README.md)** · **[◀ Chapter 3](ch3-pregel-and-bsp.md)** · **Chapter 4 of 4**
 
-**Standalone reference, third in the set** — `presentation.md` covers *why* the loop is shaped like a graph, `multi-agent-architectures.md` introduces **TripSage** (the travel-planning system: Orchestrator + Flight/Hotel/Itinerary/Policy/Budget agents, KB, KG, memory, skills) as the running example, and `pregel-and-bsp.md` traces the engine's ancestry back to 1990. This doc assumes you already believe the *why* and want the *how* — every primitive LangGraph actually gives you, at the level of detail you only get by hitting each one's failure mode first. TripSage stays the running example throughout, so nothing here floats free of a concrete system.
+# Chapter 4 · Graph Engineering: A Field Guide to Every Primitive
+
+**Closing chapter of the set** — [Chapter 1](ch1-anatomy-of-an-agent.md) covers *why* the loop is shaped like a graph, [Chapter 2](ch2-multi-agent-architectures.md) introduces **TripSage** (the travel-planning system: Orchestrator + Flight/Hotel/Itinerary/Policy/Budget agents, KB, KG, memory, skills) as the running example, and [Chapter 3](ch3-pregel-and-bsp.md) traces the engine's ancestry back to 1990. This doc assumes you already believe the *why* and want the *how* — every primitive LangGraph actually gives you, at the level of detail you only get by hitting each one's failure mode first. TripSage stays the running example throughout, so nothing here floats free of a concrete system.
 
 ---
 
 ## 0. The roster, for reference
 
-Orchestrator routes to five specialists — **Flight**, **Hotel**, **Itinerary** (queries a Knowledge Graph), **Policy** (RAG over a Knowledge Base), **Budget** (tracks spend against a per-person cap). Shared state includes `messages`, `budget_used`, `bookings`, `policy_ok`, `itinerary`. That's the whole spec; full detail in `multi-agent-architectures.md` §2.
+Orchestrator routes to five specialists — **Flight**, **Hotel**, **Itinerary** (queries a Knowledge Graph), **Policy** (RAG over a Knowledge Base), **Budget** (tracks spend against a per-person cap). Shared state includes `messages`, `budget_used`, `bookings`, `policy_ok`, `itinerary`. That's the whole spec; full detail in [Chapter 2](ch2-multi-agent-architectures.md) §2.
 
 ---
 
@@ -37,7 +39,7 @@ Two boundaries worth drawing explicitly rather than leaving implicit:
 
 ## 2. Reducers: what actually happens when two nodes write at once
 
-Flight Agent and Hotel Agent run in the same superstep (Section 5.2 of `presentation.md`) and both want to update state. A channel with no declared reducer defaults to **overwrite** — whichever write lands second simply replaces the first, silently, no exception. This is the single most common way a working-looking graph loses data.
+Flight Agent and Hotel Agent run in the same superstep (Section 5.2 of [Chapter 1](ch1-anatomy-of-an-agent.md)) and both want to update state. A channel with no declared reducer defaults to **overwrite** — whichever write lands second simply replaces the first, silently, no exception. This is the single most common way a working-looking graph loses data.
 
 **Built-ins.** `operator.add` on a list channel concatenates rather than replaces — safe for `itinerary`, where Flight and Hotel research can each append their own findings without clobbering the other's. `add_messages` is the specialized one for chat history: not a plain append, but a merge **by message ID** — if a retried tool call produces a message carrying an ID that's already in the list, `add_messages` updates that entry in place instead of duplicating it, and a companion `RemoveMessage` object can delete an entry by ID entirely (useful for trimming a message the harness decided was junk without rewriting the whole list).
 
@@ -91,7 +93,7 @@ def fan_out_days(state: TripState):
 graph.add_conditional_edges("itinerary_planner", fan_out_days, ["research_day"])
 ```
 
-Each `Send` spins up `research_day` with its *own* private input, all in the same superstep, and every branch's `{"itinerary": [day_plan]}` return value gets folded back together by the `operator.add` reducer on `itinerary`. This is worth naming out loud in the room: **this is the Map-Reduce shape from `pregel-and-bsp.md`, implemented as exactly one Pregel superstep pair** — a fan-out superstep (the map) followed by a fan-in superstep where the reducer combines results (the reduce) — except unlike 2004-era MapReduce, there's no job restart and no disk round-trip between the two, because the whole thing is one running graph, not two chained batch jobs.
+Each `Send` spins up `research_day` with its *own* private input, all in the same superstep, and every branch's `{"itinerary": [day_plan]}` return value gets folded back together by the `operator.add` reducer on `itinerary`. This is worth naming out loud in the room: **this is the Map-Reduce shape from [Chapter 3](ch3-pregel-and-bsp.md), implemented as exactly one Pregel superstep pair** — a fan-out superstep (the map) followed by a fan-in superstep where the reducer combines results (the reduce) — except unlike 2004-era MapReduce, there's no job restart and no disk round-trip between the two, because the whole thing is one running graph, not two chained batch jobs.
 
 ```mermaid
 flowchart TD
@@ -124,7 +126,7 @@ def book_flight_node(state: TripState):
 
 Resuming after either kind means `graph.invoke(Command(resume="approve"), config=...)`.
 
-**The gotcha, stated precisely because it's easy to get backwards:** resuming a node that called `interrupt()` does not continue from the exact line the interrupt happened on — it **re-runs the entire node from the top**. Anything that executed *before* the `interrupt()` call runs again on resume. Which means the ordering in the example above is not cosmetic: `book_flight(state)` is placed *after* `interrupt()` on purpose. If it were placed before, approving the interrupt would re-execute the whole node from line one and fire `book_flight` a second time — which is exactly the double-booking hazard from `multi-agent-architectures.md` §3, now traced to a specific, avoidable line-ordering mistake rather than an abstract "durability" concern. The rule that falls out of this: **anything with a real-world side effect either goes after every `interrupt()` call in that node, or has to be idempotent** (a booking call keyed by a client-generated reservation ID, so a second identical call is a no-op) — there is no third option.
+**The gotcha, stated precisely because it's easy to get backwards:** resuming a node that called `interrupt()` does not continue from the exact line the interrupt happened on — it **re-runs the entire node from the top**. Anything that executed *before* the `interrupt()` call runs again on resume. Which means the ordering in the example above is not cosmetic: `book_flight(state)` is placed *after* `interrupt()` on purpose. If it were placed before, approving the interrupt would re-execute the whole node from line one and fire `book_flight` a second time — which is exactly the double-booking hazard from [Chapter 2](ch2-multi-agent-architectures.md) §3, now traced to a specific, avoidable line-ordering mistake rather than an abstract "durability" concern. The rule that falls out of this: **anything with a real-world side effect either goes after every `interrupt()` call in that node, or has to be idempotent** (a booking call keyed by a client-generated reservation ID, so a second identical call is a no-op) — there is no third option.
 
 ---
 
@@ -198,7 +200,7 @@ graph = builder.compile(checkpointer=checkpointer, cache=InMemoryCache())
 
 Node caching requires a checkpointer to be configured at all — it's built on the same persistence layer, not a separate mechanism. Worth noticing: `cache_policy` has been sitting in the `tick()` signature since Section 5.2's very first code snippet (`prepare_next_tasks(..., cache_policy=self.cache_policy)`) — the plumbing for this was visible from the first line of Pregel code shown, just never named until now.
 
-**Granularity vs. latency.** Every node on the path a turn actually takes is at minimum one more round trip. A worst-case TripSage turn that visits Orchestrator → Flight → Budget → Orchestrator → Hotel → Budget → Orchestrator → Policy → book is nine node executions, and if several of those are themselves LLM calls, that's nine sequential latency hits stacked up, not one. This is the direct cost side of the granularity judgment call from `presentation.md` §5.3 — fewer, better-scoped nodes isn't just about readability, it's a latency budget.
+**Granularity vs. latency.** Every node on the path a turn actually takes is at minimum one more round trip. A worst-case TripSage turn that visits Orchestrator → Flight → Budget → Orchestrator → Hotel → Budget → Orchestrator → Policy → book is nine node executions, and if several of those are themselves LLM calls, that's nine sequential latency hits stacked up, not one. This is the direct cost side of the granularity judgment call from [Chapter 1](ch1-anatomy-of-an-agent.md) §5.3 — fewer, better-scoped nodes isn't just about readability, it's a latency budget.
 
 **Parallel fan-out for wall-clock, not just correctness.** Flight and Hotel search have no dependency on each other — running them in the same superstep (Section 5.2's fan-out/fan-in) isn't only a modeling nicety, it's the difference between paying for two searches sequentially or paying for whichever one is slower.
 
@@ -285,3 +287,7 @@ Every primitive above earns its complexity cost only once a specific pain shows 
 - [Node-level caching in LangGraph (changelog)](https://changelog.langchain.com/announcements/node-level-caching-in-langgraph) · [`CachePolicy` reference](https://reference.langchain.com/python/langgraph/types/CachePolicy)
 - [Use time-travel](https://docs.langchain.com/oss/python/langgraph/use-time-travel)
 - [Subgraphs](https://docs.langchain.com/oss/python/langgraph/use-subgraphs)
+
+---
+
+**[◀ Index](README.md)** · **[◀ Chapter 3](ch3-pregel-and-bsp.md)** · **Chapter 4 of 4 — end of series**

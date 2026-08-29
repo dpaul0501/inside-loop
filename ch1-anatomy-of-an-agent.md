@@ -1,10 +1,12 @@
-# Anatomy of an Agent: Concept → LangChain → LangGraph → OpenClaw
+**[◀ Index](README.md)** · **Chapter 1 of 4** · **[Chapter 2 — Multi-Agent Architectures ▶](ch2-multi-agent-architectures.md)**
+
+# Chapter 1 · Anatomy of an Agent: Concept → LangChain → LangGraph → OpenClaw
 
 **Meeting title:** Anatomy of an Agent: Concept → LangChain → LangGraph → OpenClaw
 
 **Description:** A 30-40 min, code-first walkthrough. First half: what an agent actually *is* — memory, tools, the loop — and how that's different from a plain LLM call or RAG. Second half: that same idea traced through three real codebases: LangChain's `Runnable` (one call), LangGraph's `Pregel` graph (a stateful loop of calls), and OpenClaw's agent harness (a whole long-running, multi-channel process). Every code snippet is pulled from actual source, with line-linked GitHub references, plus runnable examples using your own Claude/OpenAI/Groq key.
 
-**Companion docs** (same repo): [`multi-agent-architectures.md`](multi-agent-architectures.md) builds TripSage — the multi-agent travel planner used as the running example below — five different ways (bare Python, LangChain, Strands, LangGraph, CrewAI). [`pregel-and-bsp.md`](pregel-and-bsp.md) follows the superstep engine's ancestry from Valiant's 1990 BSP paper through three unrelated fields to LangGraph. [`graph-engineering.md`](graph-engineering.md) is the full primitive-by-primitive field guide — reducers, `Send`, `interrupt()`, subgraph schemas, time-travel, caching — for everything Section 5.3 below only has time to gesture at.
+**The rest of the series:** [Chapter 2 — Multi-Agent Architectures](ch2-multi-agent-architectures.md) builds TripSage — the multi-agent travel planner used as the running example below — five different ways (bare Python, LangChain, Strands, LangGraph, CrewAI). [Chapter 3 — Pregel and BSP](ch3-pregel-and-bsp.md) follows the superstep engine's ancestry from Valiant's 1990 BSP paper through three unrelated fields to LangGraph. [Chapter 4 — Graph Engineering](ch4-graph-engineering.md) is the full primitive-by-primitive field guide — reducers, `Send`, `interrupt()`, subgraph schemas, time-travel, caching — for everything Section 5.3 below only has time to gesture at.
 
 ---
 
@@ -297,7 +299,7 @@ Fifth, and the payoff for having declared any of this as structure instead of le
 
 Last, and easy to skip until it costs a production incident: which checkpointer backend, and what happens when the schema underneath it changes. `MemorySaver` for local dev (gone on restart), `SqliteSaver` for a single process, `PostgresSaver` once more than one instance needs to see the same threads — same interface, swap the constructor. The gotcha nobody reaches for until it bites: checkpoints are serialized against *today's* state schema, and old checkpoints already sitting in that database were serialized against whatever schema existed when they were written. Add a required field, rename one, change a type — and a checkpoint from last week can fail to deserialize, or silently come back missing the new field, on resume. It's a database migration problem wearing a different name, and it needs the same discipline: version the schema, or write a migration step, rather than treating the checkpoint store as a schema-free bucket that will always just work.
 
-Six beats, six problems — but each one has a lot more underneath it: custom reducers and the associativity gotcha, `Send` for runtime-determined fan-out, the difference between a static `interrupt_before` and a dynamic `interrupt()` (and the resume-reruns-the-whole-node trap that follows from it), same-schema vs. different-schema subgraphs, and time-travel via `get_state_history`/`update_state`. All of it, with TripSage code for every primitive, is in [`graph-engineering.md`](graph-engineering.md).
+Six beats, six problems — but each one has a lot more underneath it: custom reducers and the associativity gotcha, `Send` for runtime-determined fan-out, the difference between a static `interrupt_before` and a dynamic `interrupt()` (and the resume-reruns-the-whole-node trap that follows from it), same-schema vs. different-schema subgraphs, and time-travel via `get_state_history`/`update_state`. All of it, with TripSage code for every primitive, is in [Chapter 4 — Graph Engineering](ch4-graph-engineering.md).
 
 ### 5.4 The lineage: PRAM → BSP → MapReduce → Pregel
 
@@ -476,3 +478,7 @@ Both scripts were dry-run tested during prep: with a placeholder key they build 
 - Skills are markdown instructions, not code — the model *reads* them rather than the harness *executing* them. What kinds of agent behavior belong in a skill vs. hardcoded into a tool's implementation?
 - MeshClaw puts the same agent loop behind a radio instead of the internet. What would break, or need to change, in Section 3's step-by-step turn (memory lookups, tool calls, streaming) if every round-trip is over a slow, lossy LoRa link instead of HTTP?
 - Section 7's decision table puts "keep a human gate" as a check that applies regardless of which layer you picked. Where in TripSage-style systems does that gate actually belong — inside the Graph (an `interrupt_before` node), inside the Harness (an OpenClaw approval flow), or outside both?
+
+---
+
+**[◀ Index](README.md)** · **Chapter 1 of 4** · **[Chapter 2 — Multi-Agent Architectures ▶](ch2-multi-agent-architectures.md)**
