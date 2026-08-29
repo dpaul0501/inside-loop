@@ -105,6 +105,17 @@ flowchart TD
     D3 --> Merge
 ```
 
+Every branching shape in this chapter has a name outside LangGraph too — [Chapter 1](ch1-anatomy-of-an-agent.md) §5.1 introduces the classic taxonomy (van der Aalst et al., 2003); worth having the translation table in the same place as the code:
+
+| Classic name | TripSage instance | LangGraph mechanism |
+|---|---|---|
+| Sequence | Orchestrator → Policy check | plain edge |
+| AND-split (fan-out) | Orchestrator → {Flight, Hotel} at once | `Send`, or two fixed edges from one node |
+| AND-join (synchronization) | Flight + Hotel results → Budget, waits for both | a reducer on the shared channel |
+| XOR-split (exclusive choice) | Budget → Orchestrator *or* → booking, never both | conditional edge / `Command(goto=...)` |
+| XOR-join (simple merge) | Either path reconverging at Orchestrator | no special mechanism needed — only one edge ever actually fired |
+| Arbitrary cycle | tools → model → tools again | the one thing a DAG engine forbids; what the whole Pregel scheduler exists to allow safely |
+
 ---
 
 ## 4. Human-in-the-loop: static breakpoints vs. a dynamic pause, and the resume gotcha that actually matters

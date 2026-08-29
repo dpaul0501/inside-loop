@@ -8,25 +8,28 @@
 
 **The rest of the series:** [Chapter 2 — Multi-Agent Architectures](ch2-multi-agent-architectures.md) builds TripSage — the multi-agent travel planner used as the running example below — five different ways (bare Python, LangChain, Strands, LangGraph, CrewAI). [Chapter 3 — Pregel and BSP](ch3-pregel-and-bsp.md) follows the superstep engine's ancestry from Valiant's 1990 BSP paper through three unrelated fields to LangGraph. [Chapter 4 — Graph Engineering](ch4-graph-engineering.md) is the full primitive-by-primitive field guide — reducers, `Send`, `interrupt()`, subgraph schemas, time-travel, caching — for everything Section 5.3 below only has time to gesture at.
 
+**The core arc, in one line:** first there was a **chain** (Section 3) — a single call, no cycles. Its one gap (can't loop) got filled by a **loop** (Section 4) — ReAct and its whole family, running on a hand-rolled `while` statement. The loop's own gaps (no checkpoint, no parallelism, no pause point) are what a **graph** (Section 5) formalizes into named, testable primitives, which Chapter 4 covers in full depth.
+
 ---
 
-## Agenda (54 min core + buffer — trim order if running long: Section 6.3, then 5.4–5.5 (historical/comparative asides), then 5.3 (the engineering deep-dive, treat as appendix reading) if still targeting the original 30–40 min slot)
+## Agenda (63 min core + buffer — trim order if running long: Section 6.3, then 5.4–5.5 (historical/comparative asides), then 5.3 (the engineering deep-dive, treat as appendix reading), then Section 4's full agent-type roster (keep just ReAct + the AgentExecutor gap list) if still targeting the original 30–40 min slot)
 
 | Time | Segment |
 |---|---|
 | 0:00 – 0:04 | What is an agent? (the big picture) |
 | 0:04 – 0:11 | How an agent works: memory, knowledge base, tools — vs. a raw LLM call or RAG |
-| 0:11 – 0:17 | The loop: ReAct and other agentic patterns |
-| 0:17 – 0:22 | Step-by-step: one full agent turn, traced end to end |
-| 0:22 – 0:27 | Layer 1 — LangChain: the `Runnable` — and where it breaks |
-| 0:27 – 0:32 | Layer 2 — LangGraph: `StateGraph` → `Pregel`, the loop formalized |
-| 0:32 – 0:38 | Engineering the graph: state schema, reducers, retries, node granularity, testing, checkpointer backends |
-| 0:38 – 0:42 | The lineage: PRAM → BSP → MapReduce → Pregel, one PageRank example throughout *(cut first if short on time)* |
-| 0:42 – 0:44 | Why Pregel instead of a DAG engine or Temporal *(cut second)* |
-| 0:44 – 0:48 | Layer 3 — OpenClaw: the agent harness, the loop made long-running |
-| 0:48 – 0:51 | Layer 3b — connectors, skills, steering (the plugin surface) |
-| 0:51 – 0:54 | Naming the whole stack: Model → Harness → Loop → Graph |
-| 0:54 – ~0:59 | Live examples with your own API key + Q&A |
+| 0:11 – 0:16 | Step-by-step: one full agent turn, traced end to end, framework-agnostic |
+| 0:16 – 0:21 | Layer 1 — LangChain: the `Runnable` — and where it breaks |
+| 0:21 – 0:31 | The loop: ReAct, MRKL, the whole `AgentExecutor` family, and exactly where each one runs out of road |
+| 0:31 – 0:36 | Layer 2 — LangGraph: `StateGraph` → `Pregel`, the loop formalized, plus the classic DAG-branching taxonomy |
+| 0:36 – 0:42 | Engineering the graph: state schema, reducers, retries, node granularity, testing, checkpointer backends |
+| 0:42 – 0:44 | The real cost model: tokens, $, rate limits — not CPU cycles |
+| 0:44 – 0:48 | The lineage: PRAM → BSP → MapReduce → Pregel, one PageRank example throughout *(cut first if short on time)* |
+| 0:48 – 0:50 | Why Pregel instead of a DAG engine or Temporal *(cut second)* |
+| 0:50 – 0:54 | Layer 3 — OpenClaw: the agent harness, the loop made long-running |
+| 0:54 – 0:57 | Layer 3b — connectors, skills, steering (the plugin surface) |
+| 0:57 – 1:00 | Naming the whole stack: Model → Loop → Graph → Harness |
+| 1:00 – ~1:05 | Live examples with your own API key + Q&A |
 
 ---
 
@@ -84,35 +87,9 @@ RAG is usually a fixed pipeline: retrieve once, stuff into the prompt, generate 
 
 ---
 
-## 2. The loop: ReAct and other patterns (6 min)
+## 2. Step-by-step: one full agent turn (5 min)
 
-**ReAct** (*Reason + Act*, Yao et al. 2022) was the original recipe for getting a plain completion-style LLM to behave like an agent, purely through prompting: make the model emit interleaved `Thought → Action → Observation` text, repeated until it emits a `Final Answer`.
-
-Modern tool-calling APIs (OpenAI `tools`, Anthropic `tool_use`) implement the *same shape* structurally instead of via prompted text: the model returns a typed tool call, the harness executes it, appends a tool-result message, and calls the model again. Same loop, cleaner interface, no parsing free-text "Thought:" lines.
-
-Other loop shapes worth knowing, all variations on the same skeleton:
-
-- **Plan-and-Execute** — the model produces a multi-step plan up front, then executes each step (re-planning on failure). Fewer LLM calls per step than pure ReAct; less adaptive mid-course.
-- **Reflexion / self-critique** — after an answer or a failed action, the model critiques its own output and retries. A verification loop layered on top of the act loop.
-- **Multi-agent / orchestrator-worker** — one agent's "tool" is literally invoking another agent. The loop nests.
-
-The common shape underneath all of them:
-
-```mermaid
-flowchart LR
-    S["state in\n(messages + memory)"] --> C["model call"]
-    C --> D{"tool call,\nor final answer?"}
-    D -->|"tool call"| A["act: execute tool"]
-    A --> O["observation"]
-    O --> S
-    D -->|"final answer"| End(["done"])
-```
-
----
-
-## 3. Step-by-step: one full agent turn (5 min)
-
-Worked example — same one the live demo (`examples/02_langgraph_agent_live.py`) actually runs: *"What's the weather in London right now?"*, with one tool, `get_weather(city)`.
+Worked example — same one the live demo (`examples/02_langgraph_agent_live.py`) actually runs: *"What's the weather in London right now?"*, with one tool, `get_weather(city)`. Framework-agnostic on purpose — every section from here on names a different way to actually build this.
 
 1. **Setup** — system prompt + tool schema (`get_weather`) registered with the model ahead of time.
 2. **User message arrives** — "What's the weather in London right now?"
@@ -125,13 +102,13 @@ Worked example — same one the live demo (`examples/02_langgraph_agent_live.py`
 
 Map this onto what's coming next:
 
-- **Steps 4 or 6 alone** (one model call in, one completion out) = one LangChain `Runnable.invoke()`.
-- **Steps 4 → 5 → 6 → 7**, the whole cycle-back-to-the-model loop = one LangGraph `graph.invoke()`, where "model" and "tools" are two nodes and the conditional edge is "does the last message have a tool call?"
-- **All of steps 1–8**, plus "this could also start from a scheduled trigger, needs to land in WhatsApp, and memory has to survive to tomorrow" = what an OpenClaw harness's `runAttempt()` wraps.
+- **Steps 4 or 6 alone** (one model call in, one completion out) = one LangChain `Runnable.invoke()` — Section 3, next.
+- **Steps 4 → 5 → 6 → 7**, the whole cycle-back-to-the-model loop = the shape Section 4's ReAct family runs, and later, one LangGraph `graph.invoke()` (Section 5) where "model" and "tools" are two nodes and the conditional edge is "does the last message have a tool call?"
+- **All of steps 1–8**, plus "this could also start from a scheduled trigger, needs to land in WhatsApp, and memory has to survive to tomorrow" = what an OpenClaw harness's `runAttempt()` wraps (Section 6).
 
 ---
 
-## 4. Layer 1 — LangChain: the `Runnable`, and where it breaks (5 min)
+## 3. Layer 1 — LangChain: the `Runnable`, and where it breaks (5 min)
 
 **Repo:** [github.com/langchain-ai/langchain](https://github.com/langchain-ai/langchain) (branch `master`)
 
@@ -148,7 +125,7 @@ libs/
 └── text-splitters/
 ```
 
-### 4.1 `prompt | llm | parser` is just an operator
+### 3.1 `prompt | llm | parser` is just an operator
 
 [`Runnable.__or__`](https://github.com/langchain-ai/langchain/blob/master/libs/core/langchain_core/runnables/base.py#L648-L667):
 
@@ -164,7 +141,7 @@ def __or__(
 
 `prompt | llm | parser` is `prompt.__or__(llm).__or__(parser)` — two calls, one flat `RunnableSequence` holding `[prompt, llm, parser]`.
 
-### 4.2 `invoke()` is a plain for-loop — fixed length, no cycles
+### 3.2 `invoke()` is a plain for-loop — fixed length, no cycles
 
 [`RunnableSequence.invoke`](https://github.com/langchain-ai/langchain/blob/master/libs/core/langchain_core/runnables/base.py#L3418-L3451):
 
@@ -190,9 +167,49 @@ def invoke(self, input, config=None, **kwargs):
 
 **Why this matters:** `.batch()`, `.stream()`, `.ainvoke()` are all defined once on the base `Runnable` class, not reimplemented per chain — every LangChain object gets them for free, however it's composed.
 
-**Where it breaks:** `self.steps` is a fixed list, known at *compose* time, executed once each, in order. There is no way to conditionally jump back to an earlier step. That's fine for `prompt | llm | parser` — but step 4→7 of the agent turn above (*model → tool → back to model → maybe another tool → back to model...*) is a **cycle of unknown length**, decided at *run* time by the model's own output. A `Runnable` sequence literally cannot express that. Early LangChain agents (`AgentExecutor`) worked around this with a hand-rolled Python `while` loop bolted *outside* the `Runnable` abstraction — no persisted state graph, no checkpointing, no clean way to pause mid-loop for a human approval. That gap is why LangGraph exists.
+**Where it breaks:** `self.steps` is a fixed list, known at *compose* time, executed once each, in order. There is no way to conditionally jump back to an earlier step. That's fine for `prompt | llm | parser` — but step 4→7 of the agent turn above (*model → tool → back to model → maybe another tool → back to model...*) is a **cycle of unknown length**, decided at *run* time by the model's own output. A `Runnable` sequence literally cannot express that. This is a real, unavoidable gap, not a missing feature someone forgot — and it's not graphs that filled it first. Section 4 covers what did.
 
 **Try it:** `01_langchain_lcel.py` (offline) and `examples/01_lcel_chain_live.py` (your key) both assert `isinstance(chain, RunnableSequence)` and print `.steps`.
+
+---
+
+## 4. The loop: ReAct and the agent family (10 min)
+
+Section 3 ended on a gap: a `Runnable` sequence can't cycle, so a model that needs to call a tool, look at the result, and maybe call another tool has nowhere to put that "maybe" inside the abstraction. The fix that existed *before* graphs did wasn't a new data structure — it was a loop wrapped around the chain from the outside, plus a specific recipe for what the model inside that loop should say at each turn.
+
+**ReAct** (*Reason + Act*, Yao et al. 2022) is that recipe, and it didn't appear from nowhere — it extends **MRKL** ("Modular Reasoning, Knowledge and Language," Karpas et al., AI21 Labs, 2022), which established the underlying idea a few months earlier: route a query to whichever external module — a calculator, a search index, a database — can actually answer it, rather than making the LLM guess at arithmetic or facts it was never going to know reliably. MRKL's routing was a separate, discrete decision made by a router; ReAct's contribution was folding that decision *into* the model's own generated text, interleaved with the reasoning that justifies it: the model emits `Thought → Action → Action Input`, the harness runs the action and appends `Observation`, and the model keeps going until it emits a `Final Answer`. The reasoning step isn't decorative — it's what lets the model justify *why* this tool, *now*, in its own words, which turned out to make the tool choice itself more reliable than a bare router picking blind.
+
+That recipe shipped as real, runnable code — not as one agent type but as a small family, because "make the model reason about actions" needed different scaffolding for different jobs:
+
+- **Zero-shot ReAct** (`ZERO_SHOT_REACT_DESCRIPTION`) — the "pure" version: no memory, one question in, tool descriptions in the prompt, reason-then-act until done. Every call starts cold.
+- **Conversational ReAct** (`CONVERSATIONAL_REACT_DESCRIPTION`) — the same loop with a memory buffer threaded through the prompt, so "it" in a follow-up question resolves against the last few turns instead of failing.
+- **Self-ask-with-search** (Press et al. — a ReAct sibling, not ReAct itself) — decomposes one compound question into an explicit chain of sub-questions, answering each with a search tool before composing the final answer. Narrower than ReAct — one tool, one decomposition strategy — but the same "make the reasoning explicit, then act on it" bet.
+- **OpenAI Functions / Tools agents** — the pivot point. Everything above gets the model's action out of *free text*: `Action: search_flights`, `Action Input: {"city": "London"}`, parsed line by line, and a stray extra space or a missing colon throws a parsing exception that kills the whole run. Once OpenAI fine-tuned models to emit a structured, typed function call directly instead, that entire parsing layer became unnecessary — the modern tool-calling shift already named in Section 2: ReAct's shape, kept, with the fragile text-parsing step deleted.
+- **Plan-and-Execute** — commits to a multi-step plan *up front* rather than deciding one step at a time, re-planning only on failure. Fewer round-trips than ReAct; less able to react to a surprise mid-plan.
+- **Reflexion / self-critique** — a loop wrapped around the loop: after an attempt, the model critiques its own output and retries, adding a verification pass plain ReAct doesn't have.
+- **Multi-agent / orchestrator-worker** — one agent's "tool" is literally invoking another agent. The loop nests.
+
+```mermaid
+flowchart LR
+    S["state in\n(messages + memory)"] --> C["model call"]
+    C --> D{"tool call,\nor final answer?"}
+    D -->|"tool call"| A["act: execute tool"]
+    A --> O["observation"]
+    O --> S
+    D -->|"final answer"| End(["done"])
+```
+
+Every variant above is a different dialect of that one diagram — different rules for memory, planning, or verification, wrapped around the same reason → act → observe skeleton.
+
+In LangChain specifically, this whole family ran on one execution mechanism: **`AgentExecutor`**, a hand-rolled Python `while` loop sitting *outside* the `Runnable` abstraction from Section 3, calling a chain repeatedly until it produced a final answer. It worked — and it's exactly where the next set of problems came from, each one a direct consequence of "the loop is a bare `while` statement, not a data structure":
+
+- **No persisted, inspectable state.** The loop's progress lives in local Python variables inside one function call. There's no checkpoint boundary — Section 5.2's superstep snapshot doesn't exist here — so a crash mid-loop loses everything, with no equivalent of "reload and continue from step 4."
+- **No native parallelism.** If the model decides it needs weather *and* traffic in the same turn, `AgentExecutor` has no concept of "these two don't depend on each other, run them together" — tool calls go one at a time, unlike the same-superstep fan-out from Section 5.2.
+- **No structured pause point.** Stopping mid-loop for a human to approve a booking means hand-rolling a sentinel value or an exception and catching it in the calling code — there's no equivalent of `interrupt_before`.
+- **Multi-agent composition stays opaque.** Nesting one `AgentExecutor` inside another as a "tool" works, but the inner loop's intermediate steps are invisible to anything trying to coordinate several agents against shared state — no schema a supervisor could reason about, just a black box that eventually returns text.
+- **Observability is a transcript, not data.** `AgentExecutor` gives a verbose `Thought/Action/Observation` log — readable, but not a structure you can query, diff, or assert against, the way Chapter 4's routing-function tests can.
+
+None of this is a knock on ReAct the *idea* — the idea is exactly right, and it's still what every LangGraph agent's model-and-tools loop actually does, turn to turn. What changed is the engineering underneath it: Section 5 takes this same loop and gives it a data structure instead of a `while` statement, which is what turns each bullet above into a named, solved primitive. In order: **checkpointing**, **`Send`**, **`interrupt()`**, **subgraphs**, and **structured state** — all five with full TripSage code in [Chapter 4](ch4-graph-engineering.md).
 
 ---
 
@@ -222,7 +239,9 @@ libs/
 CompiledStateGraph → Pregel → PregelProtocol → Runnable → ABC → Generic → object
 ```
 
-(confirmed live in `02_langgraph_stategraph.py`) — it *is* a `Runnable`, so it still has `.invoke()` / `.stream()` / `.batch()`. LangGraph is built **on top of** the LangChain layer, not next to it. The difference is that its nodes are connected by a graph with **edges that can point backward** — exactly the cycle a plain `RunnableSequence` couldn't express. `create_agent` builds precisely the ReAct shape from Section 3: a `model` node, a `tools` node, and a conditional edge routing `tools → model` whenever the last message has a pending tool call.
+(confirmed live in `02_langgraph_stategraph.py`) — it *is* a `Runnable`, so it still has `.invoke()` / `.stream()` / `.batch()`. LangGraph is built **on top of** the LangChain layer, not next to it. The difference is that its nodes are connected by a graph with **edges that can point backward** — exactly the cycle a plain `RunnableSequence` couldn't express. `create_agent` builds precisely the ReAct shape from Section 4: a `model` node, a `tools` node, and a conditional edge routing `tools → model` whenever the last message has a pending tool call.
+
+Strip the cycle out for a second and a graph's branching shapes aren't new — they're the ones workflow-modeling research catalogued decades before agents existed ([van der Aalst et al., Workflow Patterns, 2003](http://www.workflowpatterns.com/)): **sequence** (one node then another — a chain, just drawn as boxes), **AND-split / fan-out** (one node's output makes several independent nodes ready at once — `Send`, in Chapter 4's vocabulary), **AND-join / synchronization** (several branches converge and the next node waits for *all* of them — a reducer combining simultaneous writes), **XOR-split / exclusive choice** (exactly one of several branches fires, based on state — a conditional edge), and **XOR-join / simple merge** (multiple possible paths reconverge without waiting, since only one was ever going to fire). A `StateGraph` is built entirely out of these five shapes, wired together in whatever combination the problem needs — TripSage's Orchestrator fanning out to Flight and Hotel is an AND-split; Budget Agent's route back to Orchestrator versus onward to booking is an XOR-split. The one pattern in that same 2003 catalog that a *DAG-only* scheduler like Airflow explicitly refuses to run is **arbitrary cycles** — tools → model → tools again — which is precisely Section 3's `Runnable` problem restated in workflow-pattern vocabulary, and precisely what Section 5.2's Pregel scheduler is built to allow safely, one barrier at a time, instead of an unstructured loop.
 
 ### 5.2 The execution model: Pregel super-steps
 
@@ -279,9 +298,13 @@ flowchart LR
 
 **Why this matters:** the super-step boundary is exactly where checkpointing and `interrupt_before`/`interrupt_after` attach. "Human-in-the-loop" isn't a bolted-on feature — it's `tick()` refusing to start the next super-step. This solves the loop *and* gives pause/resume for free — the two things `Runnable` couldn't do.
 
+**Worth naming plainly, because the scheduler's *shape* stays identical while the *cost* it's scheduling around does not:** [Chapter 3](ch3-pregel-and-bsp.md) traces this exact mechanism back through distributed graph processing and distributed ML, where "expensive" meant CPU cycles, network bytes between machines, and latency measured in milliseconds. None of those units are what actually constrain an agent graph. Every node that calls a model spends **tokens** (a hard ceiling on how much history and state can even fit in one request), **real money** per call (a badly-designed retry policy or an accidental cycle multiplies a dollar cost, not a CPU-cycle cost), **wall-clock latency in whole seconds** rather than milliseconds (a model call is slow compared to a CPU instruction by something like nine orders of magnitude), and **provider-side infrastructure limits** — requests-per-minute and tokens-per-minute rate limits, a cap on concurrent connections, a circuit breaker that starts rejecting calls under load. A superstep that fans out to five parallel model calls isn't "free parallelism" the way it would be across five idle CPU cores — it's five simultaneous draws against the same rate limit, and the graph's actual throughput ceiling is usually that limit, not anything about the scheduler. Chapter 4 §7 covers the direct engineering response — node-level caching to avoid paying twice for an identical call, and node granularity treated as a latency-and-cost budget, not just a readability preference.
+
+One more translation worth a pointer rather than a full detour here: Pregel's vertices talk to each other two different ways — point-to-point messages along edges, and **aggregators**, a global value every vertex contributes to and reads back combined next round. LangGraph's shared state (the `TripState` schema, its channels) descends from the aggregator side, not the message side — [Chapter 3](ch3-pregel-and-bsp.md) §9 works out exactly why, and why a reducer is mechanically the same thing as a Pregel aggregator's combine function.
+
 **Where it still isn't enough:** `graph.invoke()` is one call, in one process, for one conversation. It doesn't listen on WhatsApp, doesn't decide which model/runtime to use per incoming message, and doesn't persist memory across days on its own — that's the next layer.
 
-**Try it:** `02_langgraph_stategraph.py` (offline) and `examples/02_langgraph_agent_live.py` (your key — prints the actual node/edge graph `create_agent` builds and runs the London-weather example from Section 3 live: `__start__ → model → tools → model → ... → __end__`).
+**Try it:** `02_langgraph_stategraph.py` (offline) and `examples/02_langgraph_agent_live.py` (your key — prints the actual node/edge graph `create_agent` builds and runs the London-weather example from Section 2 live: `__start__ → model → tools → model → ... → __end__`).
 
 ### 5.3 Engineering the graph: what changes once you actually build one
 
@@ -392,7 +415,7 @@ flowchart TD
     Run --> Transcript["Mirror output into OpenClaw\ntranscript + channel delivery + memory"]
 ```
 
-`runAttempt(params)` is a black box to OpenClaw — a harness author can implement it *as* a compiled LangGraph graph (`params` → build initial state → `graph.invoke()` → shape the result into `AgentHarnessAttemptResult`). OpenClaw doesn't know or care that a Pregel BSP loop ran inside; it only cares that `runAttempt` returns the right shape. This is the layer that turns "a loop that answers one question" into "an agent that lives in your life": always-on, listening across channels, picking a runtime per message, and persisting memory across sessions — everything Section 1–2 described as "long-term memory" and "triggers" is what `context-engine/` and `gateway/` actually are.
+`runAttempt(params)` is a black box to OpenClaw — a harness author can implement it *as* a compiled LangGraph graph (`params` → build initial state → `graph.invoke()` → shape the result into `AgentHarnessAttemptResult`). OpenClaw doesn't know or care that a Pregel BSP loop ran inside; it only cares that `runAttempt` returns the right shape. This is the layer that turns "a loop that answers one question" into "an agent that lives in your life": always-on, listening across channels, picking a runtime per message, and persisting memory across sessions — everything Section 1 called "long-term memory" is what `context-engine/` actually is, and triggers (introduced here) are what let `gateway/` start a turn without a human typing anything.
 
 **Try it:** `03_openclaw_harness.ts` (real registration shape — requires a full OpenClaw install to run standalone).
 
@@ -417,16 +440,16 @@ export default definePluginEntry(async (api) => {
 
 **Steering** is `/steer <message>` — a way to inject guidance into a run that's *already in progress*, instead of queuing a new message behind it. It targets the active run for the current session and delivers at "the next supported runtime boundary" — if that's ringing a bell, it's the same seam as `interrupt_before` in Section 5.2: LangGraph's super-step boundary is *a* runtime boundary a harness can expose steering through. If the runtime can't accept mid-run injection, `/steer` degrades gracefully to a normal queued prompt. ([docs](https://docs.openclaw.ai/tools/steer))
 
-**Concrete connector example — MeshClaw:** an OpenClaw channel plugin from Seeed Studio that bridges an agent to a [Meshtastic](https://meshtastic.org/) LoRa radio mesh network — USB, WiFi, or MQTT into the mesh node, no internet required. Messages come in off-grid over radio, get routed to a harness (cloud model or a fully local one via Ollama/llama.cpp), and the reply goes back out over the mesh — or gets bridged to a completely different channel (Telegram, Discord). It's a good concrete answer to "what is a connector, actually": one plugin, `registerChannel`, and suddenly the same agent loop from Section 3 is reachable from a radio with no internet at all. ([repo](https://github.com/Seeed-Solution/MeshClaw))
+**Concrete connector example — MeshClaw:** an OpenClaw channel plugin from Seeed Studio that bridges an agent to a [Meshtastic](https://meshtastic.org/) LoRa radio mesh network — USB, WiFi, or MQTT into the mesh node, no internet required. Messages come in off-grid over radio, get routed to a harness (cloud model or a fully local one via Ollama/llama.cpp), and the reply goes back out over the mesh — or gets bridged to a completely different channel (Telegram, Discord). It's a good concrete answer to "what is a connector, actually": one plugin, `registerChannel`, and suddenly the same agent loop from Section 2 is reachable from a radio with no internet at all. ([repo](https://github.com/Seeed-Solution/MeshClaw))
 
 ---
 
-## 7. Naming the whole stack: Model → Harness → Loop → Graph (3 min)
+## 7. Naming the whole stack: Model → Loop → Graph → Harness (3 min)
 
 Everything above is one walk through four layers — worth naming explicitly as the closer, because it's the same four layers [aman.ai's "Loop and Graph Engineering" primer](https://aman.ai/primers/ai/loop-and-graph-engineering/) uses, independently, to describe this whole field:
 
-- **Model** — the atomic call. Section 4's `Runnable`: `prompt | llm | parser`, one input, one output, no state.
-- **Loop** — "one feedback-controlled unit." Section 2's ReAct cycle: Observe → Plan → Act → Verify → Update, repeated until a termination condition fires. A Loop is a Graph's degenerate case — one or two nodes, one cycle.
+- **Model** — the atomic call. Section 3's `Runnable`: `prompt | llm | parser`, one input, one output, no state.
+- **Loop** — "one feedback-controlled unit." Section 4's ReAct cycle: Observe → Plan → Act → Verify → Update, repeated until a termination condition fires. A Loop is a Graph's degenerate case — one or two nodes, one cycle.
 - **Graph** — "multiple units connected by explicit dependencies." Section 5's LangGraph: many Loops (or plain functions, routers, barriers) wired together, only where a real dependency requires it.
 - **Harness** — "the operational environment surrounding a model invocation." Section 6's OpenClaw: decides *when* a Loop or Graph runs at all (a channel message, a scheduled trigger), persists memory *between* runs, delivers the result. It doesn't implement the Loop — `runAttempt()` is a black box that could contain any of the above.
 
@@ -455,7 +478,7 @@ Folder: `examples/`
 | `.env.example` | Copy to `.env`, set **one** of `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GROQ_API_KEY` |
 | `model_picker.py` | Picks whichever provider is configured (Anthropic → OpenAI → Groq), returns a LangChain chat model — every example below is provider-agnostic |
 | `01_lcel_chain_live.py` | Real `prompt \| llm \| parser` chain against your model; asserts `RunnableSequence` |
-| `02_langgraph_agent_live.py` | The Section 3 worked example, for real: `create_agent` with a `get_weather` tool; prints the compiled graph's nodes/edges, then runs a live turn that calls the tool |
+| `02_langgraph_agent_live.py` | The Section 2 worked example, for real: `create_agent` with a `get_weather` tool; prints the compiled graph's nodes/edges, then runs a live turn that calls the tool |
 
 ```bash
 cd examples
@@ -476,8 +499,9 @@ Both scripts were dry-run tested during prep: with a placeholder key they build 
 - LangGraph's `interrupt_before` pauses *between* super-steps. Where would you want an OpenClaw harness to expose that pause to a human — mid-channel-conversation, or only at session boundaries?
 - Both `Runnable` and `AgentHarness` use "small required interface + optional capability mixins." What's the tradeoff versus one big required interface?
 - Skills are markdown instructions, not code — the model *reads* them rather than the harness *executing* them. What kinds of agent behavior belong in a skill vs. hardcoded into a tool's implementation?
-- MeshClaw puts the same agent loop behind a radio instead of the internet. What would break, or need to change, in Section 3's step-by-step turn (memory lookups, tool calls, streaming) if every round-trip is over a slow, lossy LoRa link instead of HTTP?
+- MeshClaw puts the same agent loop behind a radio instead of the internet. What would break, or need to change, in Section 2's step-by-step turn (memory lookups, tool calls, streaming) if every round-trip is over a slow, lossy LoRa link instead of HTTP?
 - Section 7's decision table puts "keep a human gate" as a check that applies regardless of which layer you picked. Where in TripSage-style systems does that gate actually belong — inside the Graph (an `interrupt_before` node), inside the Harness (an OpenClaw approval flow), or outside both?
+- Section 4 lists five `AgentExecutor` gaps and Section 5 names LangGraph's fix for each one. If you were stuck on LangChain's agent family with no graph engine available, which of the five would you patch first, and which would you just accept as a limitation?
 
 ---
 
