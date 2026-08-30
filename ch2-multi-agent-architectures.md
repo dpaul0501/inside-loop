@@ -6,14 +6,14 @@
 
 ---
 
-## 0. How to use this doc
+## Contents
 
-1. **Superstep** — one clean definition, grounded in the example (2 min)
-2. **The scenario** — TripSage's full shape: subagents, tools, KB, KG, memory, skills (3 min)
-3. **Durable vs. replayable** — recap, self-contained, tied to a real hazard in this scenario (3 min)
-4. **What the orchestrator actually does** — a checklist true across all five builds (2 min)
-5. **Five implementations** — same scenario, five architectures, five diagrams (15 min)
-6. **Side-by-side comparison table + the one-line bet each framework is making** (3 min)
+1. **Superstep** — one clean definition, grounded in the example
+2. **The scenario** — TripSage's full shape: subagents, tools, KB, KG, memory, skills
+3. **Durable vs. replayable** — self-contained recap, tied to a real hazard in this scenario
+4. **What the orchestrator actually does** — a checklist true across all five builds
+5. **Five implementations** — same scenario, five architectures, five diagrams
+6. **Side-by-side comparison table + the one-line bet each framework is making**
 
 ---
 

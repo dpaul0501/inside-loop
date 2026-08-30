@@ -2,9 +2,7 @@
 
 # Chapter 1 · Anatomy of an Agent: Concept → LangChain → LangGraph → OpenClaw
 
-**Meeting title:** Anatomy of an Agent: Concept → LangChain → LangGraph → OpenClaw
-
-**Description:** A 30-40 min, code-first walkthrough. First half: what an agent actually *is* — memory, tools, the loop — and how that's different from a plain LLM call or RAG. Second half: that same idea traced through three real codebases: LangChain's `Runnable` (one call), LangGraph's `Pregel` graph (a stateful loop of calls), and OpenClaw's agent harness (a whole long-running, multi-channel process). Every code snippet is pulled from actual source, with line-linked GitHub references, plus runnable examples using your own Claude/OpenAI/Groq key.
+A code-first walkthrough of what an agent actually *is* — memory, tools, the loop — and how that differs from a plain LLM call or RAG. From there, the same idea is traced through three real codebases: LangChain's `Runnable` (one call), LangGraph's `Pregel` graph (a stateful loop of calls), and OpenClaw's agent harness (a whole long-running, multi-channel process). Every code snippet is pulled from actual source, with line-linked GitHub references, plus runnable examples using your own Claude/OpenAI/Groq key.
 
 **The rest of the series:** [Chapter 2 — Multi-Agent Architectures](ch2-multi-agent-architectures.md) builds TripSage — the multi-agent travel planner used as the running example below — five different ways (bare Python, LangChain, Strands, LangGraph, CrewAI). [Chapter 3 — Pregel and BSP](ch3-pregel-and-bsp.md) follows the superstep engine's ancestry from Valiant's 1990 BSP paper through three unrelated fields to LangGraph. [Chapter 4 — Graph Engineering](ch4-graph-engineering.md) is the full primitive-by-primitive field guide — reducers, `Send`, `interrupt()`, subgraph schemas, time-travel, caching — for everything Section 5.3 below only has time to gesture at.
 
@@ -12,28 +10,22 @@
 
 ---
 
-## Agenda (63 min core + buffer — trim order if running long: Section 6.3, then 5.4–5.5 (historical/comparative asides), then 5.3 (the engineering deep-dive, treat as appendix reading), then Section 4's full agent-type roster (keep just ReAct + the AgentExecutor gap list) if still targeting the original 30–40 min slot)
+## Contents
 
-| Time | Segment |
-|---|---|
-| 0:00 – 0:04 | What is an agent? (the big picture) |
-| 0:04 – 0:11 | How an agent works: memory, knowledge base, tools — vs. a raw LLM call or RAG |
-| 0:11 – 0:16 | Step-by-step: one full agent turn, traced end to end, framework-agnostic |
-| 0:16 – 0:21 | Layer 1 — LangChain: the `Runnable` — and where it breaks |
-| 0:21 – 0:31 | The loop: ReAct, MRKL, the whole `AgentExecutor` family, and exactly where each one runs out of road |
-| 0:31 – 0:36 | Layer 2 — LangGraph: `StateGraph` → `Pregel`, the loop formalized, plus the classic DAG-branching taxonomy |
-| 0:36 – 0:42 | Engineering the graph: state schema, reducers, retries, node granularity, testing, checkpointer backends |
-| 0:42 – 0:44 | The real cost model: tokens, $, rate limits — not CPU cycles |
-| 0:44 – 0:48 | The lineage: PRAM → BSP → MapReduce → Pregel, one PageRank example throughout *(cut first if short on time)* |
-| 0:48 – 0:50 | Why Pregel instead of a DAG engine or Temporal *(cut second)* |
-| 0:50 – 0:54 | Layer 3 — OpenClaw: the agent harness, the loop made long-running |
-| 0:54 – 0:57 | Layer 3b — connectors, skills, steering (the plugin surface) |
-| 0:57 – 1:00 | Naming the whole stack: Model → Loop → Graph → Harness |
-| 1:00 – ~1:05 | Live examples with your own API key + Q&A |
+0. What is an agent? — the big picture
+1. How an agent works: memory, knowledge base, tools — vs. a raw LLM call or RAG
+2. Step-by-step: one full agent turn, traced end to end, framework-agnostic
+3. Layer 1 — LangChain: the `Runnable` — and where it breaks
+4. The loop: ReAct, MRKL, the whole `AgentExecutor` family, and exactly where each one runs out of road
+5. Layer 2 — LangGraph: `StateGraph` → `Pregel`, the loop formalized, the classic DAG-branching taxonomy, engineering the graph, the real cost model, and the Pregel/BSP lineage
+6. Layer 3 — OpenClaw: the agent harness, the loop made long-running, plus connectors, skills, and steering
+7. Naming the whole stack: Model → Loop → Graph → Harness
+8. Running the examples yourself
+9. Questions worth sitting with
 
 ---
 
-## 0. What is an agent? (4 min)
+## 0. What is an agent?
 
 The one-line version: **an agent is an LLM wired into a loop, given tools it can call and memory it can read/write, that decides its own next step until it's done.**
 
@@ -55,7 +47,7 @@ Contrast with a plain chatbot completion: one prompt in, one completion out. No 
 
 ---
 
-## 1. How an agent works: memory, knowledge base, tools (7 min)
+## 1. How an agent works: memory, knowledge base, tools
 
 ### 1.1 Tools
 
@@ -87,7 +79,7 @@ RAG is usually a fixed pipeline: retrieve once, stuff into the prompt, generate 
 
 ---
 
-## 2. Step-by-step: one full agent turn (5 min)
+## 2. Step-by-step: one full agent turn
 
 Worked example — same one the live demo (`examples/02_langgraph_agent_live.py`) actually runs: *"What's the weather in London right now?"*, with one tool, `get_weather(city)`. Framework-agnostic on purpose — every section from here on names a different way to actually build this.
 
@@ -108,7 +100,7 @@ Map this onto what's coming next:
 
 ---
 
-## 3. Layer 1 — LangChain: the `Runnable`, and where it breaks (5 min)
+## 3. Layer 1 — LangChain: the `Runnable`, and where it breaks
 
 **Repo:** [github.com/langchain-ai/langchain](https://github.com/langchain-ai/langchain) (branch `master`)
 
@@ -131,6 +123,7 @@ libs/
 
 ```python
 # libs/core/langchain_core/runnables/base.py, lines 648-667
+
 def __or__(
     self,
     other: Runnable[Output, Other] | Callable[[Output], Other] | Mapping[str, Any],
@@ -147,6 +140,7 @@ def __or__(
 
 ```python
 # libs/core/langchain_core/runnables/base.py, lines 3418-3451
+
 def invoke(self, input, config=None, **kwargs):
     config = ensure_config(config)
     callback_manager = get_callback_manager_for_config(config)
@@ -173,7 +167,7 @@ def invoke(self, input, config=None, **kwargs):
 
 ---
 
-## 4. The loop: ReAct and the agent family (10 min)
+## 4. The loop: ReAct and the agent family
 
 Section 3 ended on a gap: a `Runnable` sequence can't cycle, so a model that needs to call a tool, look at the result, and maybe call another tool has nowhere to put that "maybe" inside the abstraction. The fix that existed *before* graphs did wasn't a new data structure — it was a loop wrapped around the chain from the outside, plus a specific recipe for what the model inside that loop should say at each turn.
 
@@ -213,7 +207,7 @@ None of this is a knock on ReAct the *idea* — the idea is exactly right, and i
 
 ---
 
-## 5. Layer 2 — LangGraph: the loop, formalized (5 min)
+## 5. Layer 2 — LangGraph: the loop, formalized
 
 **Repo:** [github.com/langchain-ai/langgraph](https://github.com/langchain-ai/langgraph) (branch `main`)
 
@@ -251,6 +245,7 @@ The scheduler is Google's **Pregel** — bulk-synchronous parallel (BSP). Each "
 
 ```python
 # libs/langgraph/langgraph/pregel/_loop.py, lines 599-681 (trimmed)
+
 def tick(self) -> bool:
     """Execute a single iteration of the Pregel loop."""
     if self.step > self.stop:
@@ -354,7 +349,7 @@ In LangChain's own account of building LangGraph: they tried DAG-style engines (
 
 ---
 
-## 6. Layer 3 — OpenClaw: the agent harness, made long-running (7 min)
+## 6. Layer 3 — OpenClaw: the agent harness, made long-running
 
 **Repo:** [github.com/openclaw/openclaw](https://github.com/openclaw/openclaw) (branch `main`) — a newer (2026), open-source personal-agent runtime: memory, tools, triggers, and channel delivery (WhatsApp, Discord, Slack, iMessage, CLI) wrapped around a model so it can act between turns, not just answer one prompt.
 
@@ -444,7 +439,7 @@ export default definePluginEntry(async (api) => {
 
 ---
 
-## 7. Naming the whole stack: Model → Loop → Graph → Harness (3 min)
+## 7. Naming the whole stack: Model → Loop → Graph → Harness
 
 Everything above is one walk through four layers — worth naming explicitly as the closer, because it's the same four layers [aman.ai's "Loop and Graph Engineering" primer](https://aman.ai/primers/ai/loop-and-graph-engineering/) uses, independently, to describe this whole field:
 
@@ -465,11 +460,11 @@ Everything above is one walk through four layers — worth naming explicitly as 
 | A Graph | There are independent branches, heterogeneous specialist roles, large evidence sets, or conditional routing. |
 | A human gate, regardless of the above | The objective is ambiguous, the consequences are hard to reverse, or evaluation needs organizational judgment. |
 
-That last row is worth landing the talk on: none of LangChain, LangGraph, Strands, CrewAI, or OpenClaw remove the need for a human gate — they only change how cheaply and legibly you can insert one.
+That last row is the one worth remembering: none of LangChain, LangGraph, Strands, CrewAI, or OpenClaw remove the need for a human gate — they only change how cheaply and legibly you can insert one.
 
 ---
 
-## 8. Live examples with your own key (5 min + take-home)
+## 8. Running the examples yourself
 
 Folder: `examples/`
 
@@ -488,11 +483,11 @@ python3 01_lcel_chain_live.py
 python3 02_langgraph_agent_live.py
 ```
 
-Both scripts were dry-run tested during prep: with a placeholder key they build the chain/graph correctly and fail only at the actual network call (proving the LangChain/LangGraph mechanics are correct — a real key from any of the three providers is a drop-in swap, `model_picker.py` never changes).
+Both scripts have been verified with a placeholder key: they build the chain/graph correctly and fail only at the actual network call, which confirms the LangChain/LangGraph mechanics themselves are correct — a real key from any of the three providers is a drop-in swap, and `model_picker.py` never changes.
 
 ---
 
-## 9. Wrap-up discussion prompts
+## 9. Questions worth sitting with
 
 - Section 1 drew a hard line between "an agent" and "RAG." In practice most production RAG systems now have *some* loop (retry on empty results, query rewriting). At what point does a RAG pipeline become "an agent"?
 - If you were writing an OpenClaw harness that wraps a LangGraph agent, what would `runAttempt` need to translate between OpenClaw's `params` (tools, images, streaming callbacks) and the graph's `invoke()` input/config?

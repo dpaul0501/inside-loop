@@ -93,7 +93,7 @@ def fan_out_days(state: TripState):
 graph.add_conditional_edges("itinerary_planner", fan_out_days, ["research_day"])
 ```
 
-Each `Send` spins up `research_day` with its *own* private input, all in the same superstep, and every branch's `{"itinerary": [day_plan]}` return value gets folded back together by the `operator.add` reducer on `itinerary`. This is worth naming out loud in the room: **this is the Map-Reduce shape from [Chapter 3](ch3-pregel-and-bsp.md), implemented as exactly one Pregel superstep pair** — a fan-out superstep (the map) followed by a fan-in superstep where the reducer combines results (the reduce) — except unlike 2004-era MapReduce, there's no job restart and no disk round-trip between the two, because the whole thing is one running graph, not two chained batch jobs.
+Each `Send` spins up `research_day` with its *own* private input, all in the same superstep, and every branch's `{"itinerary": [day_plan]}` return value gets folded back together by the `operator.add` reducer on `itinerary`. Worth stating plainly: **this is the Map-Reduce shape from [Chapter 3](ch3-pregel-and-bsp.md), implemented as exactly one Pregel superstep pair** — a fan-out superstep (the map) followed by a fan-in superstep where the reducer combines results (the reduce) — except unlike 2004-era MapReduce, there's no job restart and no disk round-trip between the two, because the whole thing is one running graph, not two chained batch jobs.
 
 ```mermaid
 flowchart TD
