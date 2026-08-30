@@ -195,6 +195,48 @@ flowchart LR
 
 Every variant above is a different dialect of that one diagram — different rules for memory, planning, or verification, wrapped around the same reason → act → observe skeleton.
 
+### 4.1 The actual prompt, and the actual parser
+
+None of this is paraphrased — the "fragile text parsing" claim above is a specific, checkable property of real code still in the LangChain repository today (moved into a `langchain_classic` package, but unchanged in substance). The model is instructed with a literal string template:
+
+```python
+# libs/langchain/langchain_classic/agents/mrkl/prompt.py
+FORMAT_INSTRUCTIONS = """Use the following format:
+
+Question: the input question you must answer
+Thought: you should always think about what to do
+Action: the action to take, should be one of [{tool_names}]
+Action Input: the input to the action
+Observation: the result of the action
+... (this Thought/Action/Action Input/Observation can repeat N times)
+Thought: I now know the final answer
+Final Answer: the final answer to the original input question"""
+```
+
+And the model's raw completion — plain text, nothing structured — gets pulled apart by a regular expression:
+
+[`ReActSingleInputOutputParser.parse`](https://github.com/langchain-ai/langchain/blob/master/libs/langchain/langchain_classic/agents/output_parsers/react_single_input.py#L52-L91):
+
+```python
+# libs/langchain/langchain_classic/agents/output_parsers/react_single_input.py, lines 52-66 (trimmed)
+def parse(self, text: str) -> AgentAction | AgentFinish:
+    includes_answer = FINAL_ANSWER_ACTION in text
+    regex = r"Action\s*\d*\s*:[\s]*(.*?)Action\s*\d*\s*Input\s*\d*\s*:[\s]*(.*)"
+    action_match = re.search(regex, text, re.DOTALL)
+    if action_match:
+        if includes_answer:
+            msg = f"{FINAL_ANSWER_AND_PARSABLE_ACTION_ERROR_MESSAGE}: {text}"
+            raise OutputParserException(msg)
+        action = action_match.group(1).strip()
+        action_input = action_match.group(2)
+        tool_input = action_input.strip(" ").strip('"')
+        return AgentAction(action, tool_input, text)
+    # ...if neither an Action nor a Final Answer matched the regex:
+    #     raise OutputParserException(f"Could not parse LLM output: `{text}`")
+```
+
+That regex is the entire contract between "the model said something" and "the harness knows what to do next." If the model writes `Action:search_flights` with no space, or numbers its steps as `Action 1:` in a way the regex doesn't expect, or produces both an `Action` and a `Final Answer` in the same completion, `parse` raises `OutputParserException` and the run stops — not because the model's *reasoning* was wrong, but because its formatting didn't match a hand-written pattern. This is the concrete, verifiable version of the claim two paragraphs up: tool-calling APIs replaced this exact file with a typed field on the API response, and the failure mode it enabled simply stopped being possible.
+
 In LangChain specifically, this whole family ran on one execution mechanism: **`AgentExecutor`**, a hand-rolled Python `while` loop sitting *outside* the `Runnable` abstraction from Section 3, calling a chain repeatedly until it produced a final answer. It worked — and it's exactly where the next set of problems came from, each one a direct consequence of "the loop is a bare `while` statement, not a data structure":
 
 - **No persisted, inspectable state.** The loop's progress lives in local Python variables inside one function call. There's no checkpoint boundary — Section 5.2's superstep snapshot doesn't exist here — so a crash mid-loop loses everything, with no equivalent of "reload and continue from step 4."
