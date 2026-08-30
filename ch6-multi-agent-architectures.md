@@ -1,8 +1,8 @@
-**[◀ Index](README.md)** · **[◀ Chapter 1](ch1-anatomy-of-an-agent.md)** · **Chapter 2 of 4** · **[Chapter 3 — Pregel and BSP ▶](ch3-pregel-and-bsp.md)**
+**[◀ Index](README.md)** · **[◀ Chapter 5](ch5-harness-and-openclaw.md)** · **Chapter 6 of 8** · **[Chapter 7 — Pregel and BSP ▶](ch7-pregel-and-bsp.md)**
 
-# Chapter 2 · One Agent, Five Architectures: Bare Python → LangChain → Strands → LangGraph → CrewAI
+# Chapter 6 · One Agent, Five Architectures: Bare Python → LangChain → Strands → LangGraph → CrewAI
 
-**Continues from [Chapter 1](ch1-anatomy-of-an-agent.md), standalone-readable on its own.** Same running example — **TripSage**, a multi-agent travel-planning assistant — built five different ways, so the differences between frameworks show up as code and diagrams instead of adjectives.
+**Builds on Chapters 0–4, standalone-readable on its own.** Same running example — **TripSage**, a multi-agent travel-planning assistant — built five different ways, so the differences between frameworks show up as code and diagrams instead of adjectives.
 
 ---
 
@@ -291,4 +291,4 @@ flowchart TD
 
 ---
 
-**[◀ Index](README.md)** · **[◀ Chapter 1](ch1-anatomy-of-an-agent.md)** · **Chapter 2 of 4** · **[Chapter 3 — Pregel and BSP ▶](ch3-pregel-and-bsp.md)**
+**[◀ Index](README.md)** · **[◀ Chapter 5](ch5-harness-and-openclaw.md)** · **Chapter 6 of 8** · **[Chapter 7 — Pregel and BSP ▶](ch7-pregel-and-bsp.md)**
