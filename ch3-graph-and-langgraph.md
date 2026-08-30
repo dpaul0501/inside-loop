@@ -140,7 +140,7 @@ flowchart LR
 
 **The word "superstep" itself** is Valiant's, not Pregel's or LangGraph's — coined for that BSP round in 1990, decades before agents. "Super" is used the way it's used in "superset": a round that is a superset of many simultaneous per-vertex steps happening at once, not "an extra-good step." The **barrier** at the end of each round (nobody starts the next round until everyone's finished this one) is also exactly why it's a clean checkpoint boundary — it's the one moment nothing is mid-flight.
 
-**The one sentence that carries across all five:** every system in this chain exists because the previous one was either too unrealistic to build (PRAM) or too expensive to repeat (MapReduce) — Pregel's and LangGraph's whole reason for existing is *"keep state in memory, synchronize only at well-defined boundaries, and let the same running process loop as many times as needed."* Chapter 7 traces this lineage in full, including two more fields that independently rediscovered the same shape.
+**The one sentence that carries across all five:** every system in this chain exists because the previous one was either too unrealistic to build (PRAM) or too expensive to repeat (MapReduce) — Pregel's and LangGraph's whole reason for existing is *"keep state in memory, synchronize only at well-defined boundaries, and let the same running process loop as many times as needed."* Chapter 7 traces this lineage in full, including two more fields that independently rediscovered the same shape, and where the name "Pregel" itself actually comes from — worth reading now if you want that payoff before the word shows up again in this chapter, or afterward if you'd rather see the mechanism work first.
 
 ## 5. Why Pregel instead of a DAG engine or Temporal
 

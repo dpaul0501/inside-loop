@@ -4,6 +4,8 @@
 
 **Standalone reference**, separate from [Chapter 3](ch3-graph-and-langgraph.md) and [Chapter 6](ch6-multi-agent-architectures.md). Where those two use Pregel/BSP as a supporting fact ("this is why LangGraph can checkpoint cheaply"), this one goes the other direction — start at the actual 1990 problem, follow the idea through three completely unrelated fields over three and a half decades, and end at LangGraph as the *fourth*, not the first, reincarnation.
 
+**Pre-read or post-read, your call — Section 4 has the reason either order is defensible.** Read this chapter *before* [Chapter 3](ch3-graph-and-langgraph.md) if you want the "why Pregel" to land the first time LangGraph's scheduler shows up, rather than as a footnote after the fact. Read it *after*, in the numbered order, if you'd rather see the mechanism work on a concrete example (TripSage) before learning where its name came from. Either way, notice the numbering once you get to Section 4 below: Königsberg's original puzzle was **7 bridges** connecting **4 landmasses** — and this book's Pregel history landed at Chapter **7**, its graph-engineering chapter at Chapter **4**. Not planned; noticed after the fact, which is the more satisfying way for a coincidence like that to show up.
+
 ---
 
 ## 0. The arc, in one paragraph
@@ -64,6 +66,8 @@ By the mid-2000s, Google had a different, very concrete problem: computing **Pag
 - Single-machine graph libraries of the era topped out around **10 million vertices** — nowhere near web scale, and even mid-sized graphs needed 10–100x more memory than optimal due to inefficient data structures.
 
 Google's answer, described in [Malewicz et al., "Pregel: A System for Large-Scale Graph Processing"](https://dl.acm.org/doi/10.1145/1807167.1807184) (SIGMOD 2010), was to go back to BSP — forty years-old parallel-computing theory, applied to a problem Valiant never had in mind.
+
+**Where the name actually comes from, and it's not a backronym:** the paper names the system after the **Pregel** — the river that ran through Königsberg, Prussia, split around two islands connected to the mainland by seven bridges. In 1736, Leonhard Euler proved no walk through the city could cross all seven bridges exactly once — a result that founded graph theory itself, over a century before "graph" meant what it means in this document. Google's system for large-scale *graph* processing is named for the river of the problem that started the field. It's a fitting citation, not a coincidence: the paper is explicit that the name honors Euler's problem.
 
 ---
 
